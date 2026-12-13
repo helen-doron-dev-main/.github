@@ -1,27 +1,50 @@
 # For: Unity game/app repos
-name: Security Scans
+# Call this at @main. It calls reusable-semgrep.yml@main and loads the shared
+# scan script from main, so all three stay on one ref.
+name: Unity SAST Scans
 
 on:
   workflow_call:
     inputs:
       fail_on_severity:
-        description: 'Fail when Semgrep findings at or above this severity exist (ERROR, WARNING, INFO). Empty = report only.'
+        description: 'Fail when Semgrep findings at or above this severity exist (ERROR, WARNING, INFO). Empty = report only. Semgrep errors always fail.'
         required: false
         type: string
         default: ''
+      baseline_ref:
+        description: 'Commit sha to baseline against. Empty = PR base sha on pull_request, else a full scan.'
+        required: false
+        type: string
+        default: ''
+      exclude_paths:
+        description: 'Extra paths or globs to skip, newline or comma separated.'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      blocking_count:
+        description: 'Findings at or above fail_on_severity (0 when report only)'
+        value: ${{ jobs.sast.outputs.blocking_count }}
+      total_count:
+        description: 'All findings after baselining'
+        value: ${{ jobs.sast.outputs.total_count }}
+      summary:
+        description: 'One line, e.g. "ERROR=0 WARNING=95 INFO=1"'
+        value: ${{ jobs.sast.outputs.summary }}
 
 concurrency:
-  group:  security-${{ github.ref }}
-  cancel-in-progress:  true
+  group: security-unity-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   sast:
     name: SAST - Semgrep (Unity)
     uses: helen-doron-dev-main/.github/.github/workflows/reusable-semgrep.yml@main
     with:
+      shared_ref: main
       fail_on_severity: ${{ inputs.fail_on_severity }}
-      additional_configs: '--config p/csharp --config p/secrets'
-      exclude: |
-        **/*.meta
+      baseline_ref: ${{ inputs.baseline_ref }}
+      additional_configs: 'p/csharp'
+      exclude_paths: ${{ format('**/*.meta,Library,Temp,Logs,{0}', inputs.exclude_paths) }}
       data_classification: 'None'
       privacy_impact: 'Unity client apps do not process PII locally'
