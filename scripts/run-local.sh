@@ -3,25 +3,28 @@
 #
 #   run-local.sh sast <path-to-repo> <out-dir>
 #   run-local.sh zap-baseline <url> <out-dir>
-#   run-local.sh zap-api <openapi-url-or-file> <out-dir>
+#   run-local.sh zap-api <openapi-json-url-or-file> <out-dir>
 #
-# Report mode: exits nonzero on tool errors only, never on findings.
-# With FAIL_ON_SEVERITY (sast) or ZAP_FAIL_ACTION=true (zap-*) it also exits 1
-# on findings, as the reusable workflows do.
+# Exit codes match the reusable workflows: sast exits 1 on findings at or above
+# FAIL_ON_SEVERITY (unset = report only) and 2 on a Semgrep or config error.
+# zap-* exit 1 when a FAIL rule fires and ZAP_FAIL_ACTION=true, and nonzero on
+# ZAP errors.
 # localhost and 127.0.0.1 in URLs are rewritten to host.docker.internal.
 # Env: EXTRA_CONFIGS, INCLUDE, EXCLUDE, FAIL_ON_SEVERITY, BASELINE_COMMIT (sast,
 # which then runs on a writable mount, so pass a throwaway clone);
-# ZAP_API_HOST (zap-api with a spec file, overrides the host written in the spec).
+# ZAP_RULES_FILE (caller rules merged with the shared ones), ZAP_MAX_SCAN_MINUTES
+# (active scan cap, default 30), ZAP_API_HOST (zap-api with a spec file: the URL
+# the spec is pointed at, required).
 set -euo pipefail
-
-SEMGREP_IMAGE="semgrep/semgrep"
-ZAP_IMAGE="ghcr.io/zaproxy/zaproxy:stable"
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 
+SEMGREP_IMAGE="semgrep/semgrep:$(tr -d '[:space:]' < "$root/SEMGREP_VERSION")"
+ZAP_IMAGE="ghcr.io/zaproxy/zaproxy:stable"
+
 usage() {
-  sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit 64
 }
 
@@ -49,14 +52,16 @@ print(f"{label}: total={sum(counts.values())} " + " ".join(f"{k}={v}" for k, v i
 PY
 }
 
-# zap-*.py exit 1 (fail) and 2 (warn) mean findings; anything else is a tool error.
+# zap-*.py exit 1 (FAIL rule) and 2 (WARN) mean findings; anything else is a tool error.
 run_zap() {
   local rc=0
+  "$here/zap-rules.sh" "$root/.zap/rules.tsv" "${ZAP_RULES_FILE:-}" "$out/rules.tsv"
+  rm -f "$out/report.json"
   docker run --rm --add-host=host.docker.internal:host-gateway \
-    -v "$out:/zap/wrk:rw" -v "$root/.zap/rules.tsv:/zap/rules.tsv:ro" "$@" || rc=$?
-  if [ "$rc" -gt 2 ]; then
-    echo "ZAP failed with exit code $rc" >&2
-    exit "$rc"
+    -v "$out:/zap/wrk:rw" "$@" -c rules.tsv -I -r report.html -J report.json || rc=$?
+  if [ "$rc" -gt 2 ] || [ ! -s "$out/report.json" ]; then
+    echo "ZAP TOOL ERROR: exit code $rc, report.json $( [ -s "$out/report.json" ] && echo present || echo missing)" >&2
+    exit 3
   fi
   zap_rc="$rc"
 }
@@ -67,6 +72,8 @@ zap_gate() {
     exit 1
   fi
 }
+
+active_cap=(-z "-config scanner.maxScanDurationInMins=${ZAP_MAX_SCAN_MINUTES:-30}")
 
 case "$mode" in
   sast)
@@ -84,25 +91,24 @@ case "$mode" in
       --entrypoint bash "$SEMGREP_IMAGE" /shared/scripts/semgrep-scan.sh /src /out
     ;;
   zap-baseline)
-    target="$(rewrite_host "$input")"
-    run_zap "$ZAP_IMAGE" zap-baseline.py -t "$target" -c /zap/rules.tsv -I \
-      -r report.html -J report.json
+    run_zap "$ZAP_IMAGE" zap-baseline.py -t "$(rewrite_host "$input")"
     zap_summary "$out/report.json" "zap-baseline"
     zap_gate
     ;;
   zap-api)
-    extra=()
-    mounts=()
     if [ -f "$input" ]; then
-      spec_dir="$(cd "$(dirname "$input")" && pwd)"
-      mounts=(-v "$spec_dir:/zap/spec:ro")
-      target="/zap/spec/$(basename "$input")"
-      [ -n "${ZAP_API_HOST:-}" ] && extra=(-O "$(rewrite_host "$ZAP_API_HOST")")
+      [ -n "${ZAP_API_HOST:-}" ] || { echo "ZAP_API_HOST is required with a spec file" >&2; exit 64; }
+      cp "$input" "$out/openapi.raw.json"
+      api_host="$ZAP_API_HOST"
     else
-      target="$(rewrite_host "$input")"
+      curl -fsSL -o "$out/openapi.raw.json" "$input"
+      api_host="${ZAP_API_HOST:-$input}"
     fi
-    run_zap "${mounts[@]+"${mounts[@]}"}" "$ZAP_IMAGE" zap-api-scan.py -t "$target" -f openapi \
-      -c /zap/rules.tsv -I -r report.html -J report.json "${extra[@]+"${extra[@]}"}"
+    api_host="$(rewrite_host "$api_host")"
+    python3 "$here/zap-normalize-openapi.py" "$out/openapi.raw.json" "$out/openapi.json" "$api_host"
+    origin="$(echo "$api_host" | sed -E 's#^([a-z]+://[^/]+).*#\1#')"
+    run_zap "$ZAP_IMAGE" zap-api-scan.py -t /zap/wrk/openapi.json -f openapi -O "$origin" \
+      "${active_cap[@]}"
     zap_summary "$out/report.json" "zap-api"
     zap_gate
     ;;
