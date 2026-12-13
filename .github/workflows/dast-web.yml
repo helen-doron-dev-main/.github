@@ -1,4 +1,6 @@
 # For: Web frontend repos (React/SPA/etc.)
+# Call this at @main. It calls reusable-zap-baseline.yml@main and loads the
+# shared rules and scripts from main, so all three stay on one ref.
 name: DAST - Web App Baseline
 
 on:
@@ -9,52 +11,65 @@ on:
         required: true
         type: string
       context_file:
-        description: 'Optional ZAP context file (for auth)'
+        description: 'Optional ZAP context file in the caller repo (authenticated scans)'
         required: false
         type: string
-      context_url:
-        description: 'Optional context URL (for auth)'
-        required: false
-        type: string
+        default: ''
       user:
-        description: 'Optional ZAP user (for auth)'
+        description: 'Optional ZAP user defined in context_file'
         required: false
         type: string
+        default: ''
       rules_file_name:
-        description: 'Optional ZAP rules file path (e.g., .zap/rules.tsv)'
+        description: 'Optional ZAP rules file in the caller repo, merged with the shared required IGNORE rows'
         required: false
         type: string
+        default: ''
       cmd_options:
-        description: 'Optional ZAP cmd options'
+        description: 'Extra ZAP command-line options'
         required: false
         type: string
+        default: ''
       fail_action:
-        description: 'Fail when a ZAP rule set to FAIL fires. Default false = report only.'
+        description: 'Fail when a rule set to FAIL fires. Default false = report only. ZAP errors always fail.'
         required: false
         type: boolean
         default: false
+      allow_issue_writing:
+        description: 'Create or update a GitHub issue with the findings, labelled security. The caller must grant issues: write.'
+        required: false
+        type: boolean
+        default: false
+      issue_title:
+        description: 'Findings issue title. Empty = "ZAP <scan_type> scan: <target_url>"'
+        required: false
+        type: string
+        default: ''
       data_classification:
         description: 'ISO 27701 data classification (e.g., None, PII)'
         required: false
         type: string
+        default: ''
       privacy_impact:
         description: 'ISO 27701 privacy impact summary'
         required: false
         type: string
-
+        default: ''
 
 jobs:
   dast-baseline:
     name: DAST - Web Baseline
     uses: helen-doron-dev-main/.github/.github/workflows/reusable-zap-baseline.yml@main
     with:
-      target_url: ${{ inputs.target_url }}
       scan_type: 'baseline'
+      shared_ref: main
+      target_url: ${{ inputs.target_url }}
       context_file: ${{ inputs.context_file }}
-      context_url: ${{ inputs.context_url }}
       user: ${{ inputs.user }}
       rules_file_name: ${{ inputs.rules_file_name }}
       cmd_options: ${{ inputs.cmd_options }}
       fail_action: ${{ inputs.fail_action }}
+      allow_issue_writing: ${{ inputs.allow_issue_writing }}
+      issue_title: ${{ inputs.issue_title && format('{0} (baseline)', inputs.issue_title) || '' }}
       data_classification: ${{ inputs.data_classification }}
       privacy_impact: ${{ inputs.privacy_impact }}
