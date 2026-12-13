@@ -1,36 +1,50 @@
-name: Flutter Security Checks
+# For: Flutter app repos. Semgrep has no Dart registry pack; the base p/secrets rules match Dart files.
+# Call this at @main. It calls reusable-semgrep.yml@main and loads the shared
+# scan script from main, so all three stay on one ref.
+name: Flutter SAST Scans
 
 on:
   workflow_call:
     inputs:
       fail_on_severity:
-        description: 'Fail when Semgrep findings at or above this severity exist (ERROR, WARNING, INFO). Empty = report only.'
+        description: 'Fail when Semgrep findings at or above this severity exist (ERROR, WARNING, INFO). Empty = report only. Semgrep errors always fail.'
         required: false
         type: string
         default: ''
+      baseline_ref:
+        description: 'Commit sha to baseline against. Empty = PR base sha on pull_request, else a full scan.'
+        required: false
+        type: string
+        default: ''
+      exclude_paths:
+        description: 'Extra paths or globs to skip, newline or comma separated.'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      blocking_count:
+        description: 'Findings at or above fail_on_severity (0 when report only)'
+        value: ${{ jobs.sast.outputs.blocking_count }}
+      total_count:
+        description: 'All findings after baselining'
+        value: ${{ jobs.sast.outputs.total_count }}
+      summary:
+        description: 'One line, e.g. "ERROR=0 WARNING=95 INFO=1"'
+        value: ${{ jobs.sast.outputs.summary }}
+
+concurrency:
+  group: security-flutter-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   sast:
     name: SAST - Semgrep (Flutter)
     uses: helen-doron-dev-main/.github/.github/workflows/reusable-semgrep.yml@main
     with:
+      shared_ref: main
       fail_on_severity: ${{ inputs.fail_on_severity }}
-      additional_configs: '--config p/dart --config p/secrets'
+      baseline_ref: ${{ inputs.baseline_ref }}
+      additional_configs: ''
+      exclude_paths: ${{ inputs.exclude_paths }}
       data_classification: 'PII (app-dependent)'
       privacy_impact: 'Review app data handling and secrets exposure'
-
-  secrets-check:
-    name: Flutter Secrets Check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check for hardcoded secrets (mobile)
-        run: |
-          echo "## 🔑 Secrets Detection" >> $GITHUB_STEP_SUMMARY
-          if grep -rn "api[_-]key\|apikey\|secret\|password\|token" --include="*.dart" lib/ 2>/dev/null | grep -v "test\|mock\|example" | head -20; then
-            echo "⚠️ Potential hardcoded secrets found - review required" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "✅ No obvious hardcoded secrets detected" >> $GITHUB_STEP_SUMMARY
-          fi
-        continue-on-error: true
