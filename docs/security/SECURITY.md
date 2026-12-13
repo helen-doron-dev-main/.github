@@ -27,7 +27,7 @@ This organization implements automated security testing as part of our SDLC in c
 
 ## Reporting a Vulnerability
 
-Please report security vulnerabilities to security@yourcompany.com. 
+Please report security vulnerabilities to ofir.b@helendorongroup.com. 
 
 ## Evidence & Audit Trail
 
