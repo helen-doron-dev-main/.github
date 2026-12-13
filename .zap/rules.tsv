@@ -13,3 +13,4 @@
 40003	FAIL	(CRLF Injection)
 90023	FAIL	(XML External Entity Attack)
 40046	FAIL	(Server Side Request Forgery)
+40026	IGNORE	(Cross Site Scripting (DOM Based))
