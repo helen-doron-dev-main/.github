@@ -1,6 +1,6 @@
-# Flie Overview
+# File overview
 
-A short description for every file
+A short description of every file, then how app repos call the shared workflows.
 
 ---
 
@@ -14,7 +14,7 @@ It also serves as a template source for the workflows in this repo, embedding ex
 [docs/security/SECURITY.md](../docs/security/SECURITY.md)  
 This is the organization’s security policy for secure development and testing. It defines SAST and DAST cadence, scope, tools, and remediation SLAs, plus how findings are tracked for audit evidence.
 
-It also incorporates ISO 27701 privacy evidence requirements—data classification and privacy impact tracking—so that the security program produces audit‑ready artifacts. The last‑reviewed and next‑reviewed dates provide governance traceability.
+It also incorporates ISO 27701 privacy evidence requirements (data classification and privacy impact tracking) so that the security program produces audit‑ready artifacts. The last‑reviewed and next‑reviewed dates provide governance traceability.
 
 ---
 
@@ -35,91 +35,122 @@ It also embeds a required privacy impact field aligned to ISO 27701, and provide
 ---
 
 [.zap/rules.tsv](../.zap/rules.tsv)  
-This file customizes OWASP ZAP alert handling for baseline scans. Each row maps a ZAP alert ID to a policy action like `IGNORE` or `WARN`, with a short description.
+Maps ZAP alert IDs to `IGNORE`, `WARN` or `FAIL`. It drives the DAST gate: with `fail_action: true` a job fails only when a `FAIL` row fires, never on `WARN`. Most `FAIL` rows are active-scan rules (injection, XSS, path traversal), so they apply to API and full scans. Three passive rows (10062 PII disclosure, 10024 sensitive data in URL, 10105 weak authentication) can also fail a baseline scan.
 
-The purpose is to reduce noise for known, accepted issues (for example, missing CSP headers in certain environments) while still surfacing higher‑value alerts. It acts as a tuning layer for the ZAP workflows.
+A caller can pass its own rules file. `scripts/zap-rules.sh` merges it, and the shared `IGNORE` rows for 40026 (crashes API scans) and 90022 always override the caller's rows for those IDs. The file must stay tab separated with a trailing newline.
 
 ---
 
-[.github/workflows/reusable-semgrep.yml](../.github/workflows/reusable-semgrep.yml)  
-This is the one reusable SAST workflow. It checks out this repo for the shared rule list, runs `scripts/semgrep-scan.sh`, and writes a severity table to the step summary. Findings are reported only, unless `fail_on_severity` is set (`ERROR`, `WARNING` or `INFO`).
-
-On pull requests it passes the PR base sha as `--baseline-commit`, so only new findings show up. JSON and SARIF go to artifacts with 90-day retention. SARIF upload to code scanning is off by default because it needs GitHub Advanced Security on private repos. Inputs like `data_classification` and `privacy_impact` are printed into the summary as ISO 27701 context.
+[SEMGREP_VERSION](../SEMGREP_VERSION)  
+The pinned Semgrep version. CI installs it with pip and `scripts/run-local.sh` uses the matching Docker tag, so both run the same engine.
 
 ---
 
 [semgrep-configs.txt](../semgrep-configs.txt)  
-The single list of base Semgrep rule configs. The workflow and `scripts/run-local.sh` both read it through `scripts/semgrep-scan.sh`, so edit rules here only.
+The base Semgrep packs: `p/security-audit`, `p/secrets`, `p/owasp-top-ten` and `p/github-actions`. The workflow and `scripts/run-local.sh` both read it through `scripts/semgrep-scan.sh`, so edit rules here only. A pack the registry does not know fails the scan.
 
 ---
 
 [scripts/semgrep-scan.sh](../scripts/semgrep-scan.sh)  
-Runs Semgrep with the configs from `semgrep-configs.txt` plus optional extras, include/exclude globs, a baseline commit and a severity gate. Prints one summary line.
+Runs Semgrep with metrics off, using the base packs plus extras, include/exclude globs, an optional baseline commit and an optional severity gate. Severities `CRITICAL` and `HIGH` count as `ERROR`, `MEDIUM` as `WARNING`, `LOW` as `INFO`, and anything unknown as `ERROR`. It exits 0 when nothing blocks, 1 on blocking findings and 2 on a Semgrep or config error.
+
+---
+
+[scripts/zap-normalize-openapi.py](../scripts/zap-normalize-openapi.py)  
+Rewrites a JSON OpenAPI spec so ZAP imports every operation: it folds the server path into each path, points the spec at the target origin, drops path-level `servers` and adds missing parameter schemas. Without it the kangi2 spec imported 0 URLs. With it, 104.
+
+---
+
+[scripts/zap-rules.sh](../scripts/zap-rules.sh)  
+Builds the rules file for a ZAP run from the shared file and an optional caller file (see `.zap/rules.tsv`).
 
 ---
 
 [scripts/run-local.sh](../scripts/run-local.sh)  
-Runs the same checks on a laptop through Docker: `sast <repo> <out>`, `zap-baseline <url> <out>` and `zap-api <openapi-url-or-file> <out>`. Targets on `localhost` are rewritten to `host.docker.internal`. It exits nonzero on tool errors only, not on findings.
+Runs the same checks on a laptop through Docker: `sast <repo> <out>`, `zap-baseline <url> <out>` and `zap-api <openapi-json-url-or-file> <out>`. Targets on `localhost` are rewritten to `host.docker.internal`. Exit codes match CI. `sast` exits 1 on findings at or above `FAIL_ON_SEVERITY` (report only when unset) and 2 on a Semgrep error. The `zap-*` modes exit 1 when a `FAIL` rule fires and `ZAP_FAIL_ACTION=true`, and nonzero when ZAP fails or writes no report.
+
+---
+
+[.github/workflows/reusable-semgrep.yml](../.github/workflows/reusable-semgrep.yml)  
+The one reusable SAST workflow. It checks the caller repo out into `src/`, loads the shared script and rule list at `shared_ref`, installs the pinned Semgrep and writes a severity table to the step summary. It fails when findings reach `fail_on_severity` and also whenever Semgrep itself fails, and the summary says which of the two happened.
+
+With `baseline_ref` empty it passes the PR base sha as `--baseline-commit` on pull requests, so only new findings count, and runs a full scan on every other event. An all-zero or unreachable baseline falls back to a full scan with a warning. JSON and SARIF reports go to artifacts. There is no SARIF upload to code scanning: that needs GitHub Advanced Security on private repos.
 
 ---
 
 [.github/workflows/reusable-zap-baseline.yml](../.github/workflows/reusable-zap-baseline.yml)  
-This is the core reusable DAST workflow for OWASP ZAP baseline or API scans. It validates inputs (like requiring `openapi_url` for API scans), runs the correct ZAP action, and records evidence.
+The reusable DAST workflow for `baseline`, `api` and `full` ZAP scans. For `api` it downloads the spec, normalizes it to the origin of `target_url` and scans the file. The active scan is capped by `max_scan_minutes` and the job by `timeout_minutes`.
 
-It supports optional context files, authentication parameters, rule tuning via `rules_file_name`, and custom ZAP command options. The job writes a summary including privacy and data classification and uploads reports as long‑retention artifacts.
+It fails when ZAP writes no readable report, and on a `FAIL` rule when `fail_action` is true. Artifact names include the scan type, the target and the run attempt. Issue writing is off by default. When it is on, the caller must grant `issues: write`, and the issue gets the `security` label.
 
 ---
 
 [.github/workflows/security-report.yml](../.github/workflows/security-report.yml)  
-This workflow generates a monthly security report using `actions/github-script`. It queries issues labeled `security`, counts open and closed findings over the last 30 days, and produces an ISO‑aligned narrative summary.
+This workflow generates a monthly security report using `actions/github-script`. It queries issues labeled `security`, counts open and closed findings over the last 30 days, and produces an ISO-aligned narrative summary.
 
 It writes the report to the job summary and uploads it as an artifact with long retention (365 days), serving as audit evidence. It also references evidence locations for SAST/DAST artifacts and policy documentation.
 
 ---
 
-[.github/workflows/sast-unity.yml](../.github/workflows/sast-unity.yml)  
-This workflow is a Unity‑specific SAST runner. It calls the reusable Semgrep workflow with C# and secrets rules and excludes Unity build folders (`Library`, `Temp`, `Logs`) and `.meta` files.
+[.github/workflows/sast-node.yml](../.github/workflows/sast-node.yml), [sast-react.yml](../.github/workflows/sast-react.yml), [sast-flutter.yml](../.github/workflows/sast-flutter.yml), [sast-unity.yml](../.github/workflows/sast-unity.yml)  
+Per-stack wrappers around `reusable-semgrep.yml`. Node adds `p/javascript`, `p/typescript` and `p/nodejs`. React adds `p/javascript`, `p/typescript` and `p/react`. Flutter adds nothing because Semgrep has no Dart pack, and the base `p/secrets` rules already match `.dart` files. Unity adds `p/csharp` and excludes `.meta` files and the `Library`, `Temp` and `Logs` folders.
 
-It also declares data classification as `None` and states the privacy impact assumption for Unity clients. The exclusions improve scan speed and reduce noise typical to Unity project layouts.
-
----
-
-[.github/workflows/sast-node.yml](../.github/workflows/sast-node.yml)  
-This workflow provides a Node.js‑specific SAST entry point. It calls the reusable Semgrep workflow with JavaScript, TypeScript, and Node.js rules plus the OWASP Top 10 pack.
-
-It includes concurrency controls to avoid duplicate scans per branch and records privacy/data classification notes relevant to backend APIs. This lets backend repos adopt SAST by using a consistent, simple wrapper.
+Each passes `fail_on_severity`, `baseline_ref` and `exclude_paths` through, returns the gate outputs and records data classification notes.
 
 ---
 
-[.github/workflows/sast-react.yml](../.github/workflows/sast-react.yml)  
-This workflow provides a React web app SAST entry point. It calls the reusable Semgrep workflow with JS/TS/React/HTML rules plus OWASP Top 10.
-
-It also uses concurrency controls and includes privacy notes appropriate for frontend clients. Like the Node workflow, it standardizes how React repos plug into the shared SAST process.
+[.github/workflows/dast-backend.yml](../.github/workflows/dast-backend.yml), [dast-web.yml](../.github/workflows/dast-web.yml), [zap-full.yml](../.github/workflows/zap-full.yml)  
+Wrappers around `reusable-zap-baseline.yml`. `dast-backend` runs an API scan and a baseline scan, `dast-web` runs a baseline scan and `zap-full` runs a full scan for scheduled deep checks.
 
 ---
 
-[.github/workflows/sast-flutter.yml](../.github/workflows/sast-flutter.yml)  
-This workflow is tailored for Flutter repos. It runs Semgrep with Dart and secrets rules plus OWASP Top 10 via the reusable workflow, and adds a lightweight grep‑based secrets check for Dart files.
+## How callers use this
 
-The additional secrets check is meant to catch obvious mobile‑app credential issues. It writes findings to the step summary but does not fail the build, keeping it audit‑friendly while reducing friction.
+Pin the workflow and `shared_ref` to the same ref. A reusable workflow cannot read the ref it was called at, so the scan script and rules load from `shared_ref` (default `main`). The wrappers call their siblings at `@main` with `shared_ref: main`, so call them at `@main`.
 
----
+`reusable-semgrep.yml` inputs:
 
-[.github/workflows/dast-backend.yml](../.github/workflows/dast-backend.yml)  
-This workflow is a DAST wrapper for backend APIs. It triggers both an API scan (OpenAPI‑driven) and a baseline scan using the reusable ZAP workflow.
+- `additional_configs`: extra packs, space separated, e.g. `p/nodejs p/typescript`.
+- `fail_on_severity`: empty for report only, else `ERROR`, `WARNING` or `INFO`.
+- `baseline_ref`: sha to compare against. Empty means the PR base sha on `pull_request` and a full scan otherwise. An all-zero or unreachable sha falls back to a full scan with a warning.
+- `exclude_paths`: paths or globs to skip, newline or comma separated.
+- Also `include`, `shared_ref`, `artifact_retention_days`, `data_classification` and `privacy_impact`.
 
-It supports optional authentication context and rule customization, while including privacy and data classification fields for ISO 27701 evidence. It is intended to be called by API repos as a single entry point.
+Outputs:
 
----
+- `blocking_count`: findings at or above the threshold, `0` in report-only mode.
+- `total_count`: all findings after baselining.
+- `summary`: one line like `ERROR=0 WARNING=95 INFO=1`.
+- `status`: `pass`, `findings` or `tool_error`.
 
-[.github/workflows/dast-web.yml](../.github/workflows/dast-web.yml)  
-This workflow is a DAST wrapper for web frontends. It calls the reusable ZAP workflow for baseline scans against a target URL, with optional auth context and rule tuning.
+The job fails when `blocking_count` is above 0, and also when Semgrep errors (bad config, unknown pack, registry unreachable). On a tool error the counts are empty, `summary` is `TOOL_ERROR` and `status` is `tool_error`. When setup fails before the scan, every output is empty.
 
-It standardizes how frontend repos run OWASP ZAP, while also capturing privacy and data classification notes for audit evidence.
+A minimal caller that blocks deploys and posts to Slack:
 
----
+```yaml
+jobs:
+  sast:
+    uses: helen-doron-dev-main/.github/.github/workflows/reusable-semgrep.yml@main
+    with:
+      shared_ref: main
+      additional_configs: 'p/javascript p/typescript p/nodejs'
+      fail_on_severity: ERROR
 
-[.github/workflows/zap-full.yml](../.github/workflows/zap-full.yml)  
-This workflow runs the full ZAP scan action, which is deeper and more time‑intensive than baseline. It supports command options (like time limits) and allows auto‑issue creation.
+  notify:
+    needs: sast
+    if: always() && needs.sast.result != 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          SUMMARY: ${{ needs.sast.outputs.summary }}
+          BLOCKING: ${{ needs.sast.outputs.blocking_count }}
+        run: echo "Semgrep blocked the deploy: blocking=${BLOCKING:-unknown} ${SUMMARY}"
 
-It uploads the HTML report as an artifact for audit evidence and is intended for scheduled or less frequent deep assessments.
+  deploy:
+    needs: sast
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo deploy
+```
+
+`deploy` runs only when `sast` succeeds, so a finding and a tool error both stop it.
