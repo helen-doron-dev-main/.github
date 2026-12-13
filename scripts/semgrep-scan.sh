@@ -6,15 +6,17 @@
 #   EXTRA_CONFIGS      extra --config values, space separated (e.g. "p/nodejs p/typescript")
 #   INCLUDE, EXCLUDE   glob patterns, comma or newline separated
 #   BASELINE_COMMIT    report only findings new since this commit (must exist in the clone)
-#   FAIL_ON_SEVERITY   ERROR | WARNING | INFO; exit 1 if findings at or above it exist
+#   FAIL_ON_SEVERITY   ERROR | WARNING | INFO; findings at or above it block. Empty = report only.
 #
-# Writes semgrep.json and semgrep.sarif to <out-dir> and prints one summary line.
-# Exits nonzero on tool errors, and on findings only when FAIL_ON_SEVERITY is set.
+# Writes semgrep.json and semgrep.sarif to <out-dir>, prints one summary line,
+# and appends status, blocking_count, total_count and summary to $GITHUB_OUTPUT
+# when it is set.
+# Exit codes: 0 no blocking findings, 1 blocking findings, 2 Semgrep or config error.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
   echo "usage: $0 <target-dir> <out-dir>" >&2
-  exit 64
+  exit 2
 fi
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,6 +24,27 @@ configs_file="$here/../semgrep-configs.txt"
 target="$(cd "$1" && pwd)"
 mkdir -p "$2"
 out="$(cd "$2" && pwd)"
+
+tool_error() {
+  echo "semgrep: TOOL ERROR: $1" >&2
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    {
+      echo "status=tool_error"
+      echo "blocking_count="
+      echo "total_count="
+      echo "summary=TOOL_ERROR"
+    } >> "$GITHUB_OUTPUT"
+  fi
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf '\n### Semgrep tool error\n\nThe scan did not complete, so findings are unknown and the gate fails closed.\n\nError: %s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
+  fi
+  exit 2
+}
+
+case "${FAIL_ON_SEVERITY:-}" in
+  ''|ERROR|WARNING|INFO) ;;
+  *) tool_error "FAIL_ON_SEVERITY must be empty, ERROR, WARNING or INFO, got '${FAIL_ON_SEVERITY}'" ;;
+esac
 
 args=()
 while IFS= read -r line; do
@@ -51,45 +74,78 @@ if [ -n "${BASELINE_COMMIT:-}" ]; then
   args+=(--baseline-commit "$BASELINE_COMMIT")
 fi
 
+rm -f "$out/semgrep.json" "$out/semgrep.sarif"
 cd "$target"
-semgrep scan "${args[@]}" \
+rc=0
+semgrep scan --metrics=off --disable-version-check "${args[@]}" \
   --json-output "$out/semgrep.json" \
-  --sarif-output "$out/semgrep.sarif"
+  --sarif-output "$out/semgrep.sarif" || rc=$?
+[ "$rc" -eq 0 ] || tool_error "semgrep exited with code $rc"
+[ -s "$out/semgrep.json" ] || tool_error "semgrep wrote no JSON report"
 
-SEMGREP_JSON="$out/semgrep.json" python3 - <<'PY'
+rc=0
+SEMGREP_JSON="$out/semgrep.json" python3 - <<'PY' || rc=$?
 import json, os, sys
 
-order = {"INFO": 0, "WARNING": 1, "ERROR": 2}
-results = json.load(open(os.environ["SEMGREP_JSON"])).get("results", [])
-counts = {s: 0 for s in order}
+# Semgrep 1.18x reports CRITICAL/HIGH/MEDIUM/LOW for some rules besides the
+# legacy ERROR/WARNING/INFO. Anything unrecognised counts as ERROR.
+SEVERITY = {"CRITICAL": "ERROR", "HIGH": "ERROR", "ERROR": "ERROR",
+            "MEDIUM": "WARNING", "WARNING": "WARNING",
+            "LOW": "INFO", "INFO": "INFO"}
+RANK = {"INFO": 0, "WARNING": 1, "ERROR": 2}
+
+try:
+    results = json.load(open(os.environ["SEMGREP_JSON"]))["results"]
+except (OSError, ValueError, KeyError) as e:
+    print(f"semgrep: TOOL ERROR: unreadable JSON report: {e}", file=sys.stderr)
+    sys.exit(2)
+
+def level(r):
+    return SEVERITY.get(str(r.get("extra", {}).get("severity", "")).upper(), "ERROR")
+
+counts = dict.fromkeys(RANK, 0)
 for r in results:
-    sev = r.get("extra", {}).get("severity", "INFO")
-    counts[sev] = counts.get(sev, 0) + 1
-
-print(f"semgrep: total={len(results)} ERROR={counts['ERROR']} "
-      f"WARNING={counts['WARNING']} INFO={counts['INFO']}")
-
-summary = os.environ.get("GITHUB_STEP_SUMMARY")
-if summary:
-    with open(summary, "a") as f:
-        f.write("| Severity | Count |\n|---|---|\n")
-        for label, sev in (("High (ERROR)", "ERROR"), ("Medium (WARNING)", "WARNING"), ("Low (INFO)", "INFO")):
-            f.write(f"| {label} | {counts[sev]} |\n")
-        f.write(f"| Total | {len(results)} |\n")
+    counts[level(r)] += 1
 
 gate = os.environ.get("FAIL_ON_SEVERITY", "")
-if gate:
-    if gate not in order:
-        sys.exit(f"FAIL_ON_SEVERITY must be ERROR, WARNING or INFO, got {gate}")
-    blocking = [r for r in results
-                if order.get(r.get("extra", {}).get("severity", "INFO"), 0) >= order[gate]]
-    if blocking:
-        lines = [f"- {r['extra'].get('severity')} {r['check_id']} {r['path']}:{r['start']['line']}"
-                 for r in blocking]
-        print(f"semgrep: {len(blocking)} finding(s) at or above {gate} block this run:", file=sys.stderr)
-        print("\n".join(lines), file=sys.stderr)
-        if summary:
-            with open(summary, "a") as f:
-                f.write(f"\n### Blocking findings (>= {gate})\n\n" + "\n".join(lines) + "\n")
-        sys.exit(1)
+blocking = [r for r in results if gate and RANK[level(r)] >= RANK[gate]]
+summary_line = " ".join(f"{s}={counts[s]}" for s in ("ERROR", "WARNING", "INFO"))
+status = "findings" if blocking else "pass"
+print(f"semgrep: total={len(results)} {summary_line} blocking={len(blocking)}"
+      f" gate={gate or 'report-only'}")
+
+if os.environ.get("GITHUB_OUTPUT"):
+    with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+        f.write(f"status={status}\nblocking_count={len(blocking)}\n"
+                f"total_count={len(results)}\nsummary={summary_line}\n")
+
+lines = [f"- {level(r)} ({r['extra'].get('severity')}) {r['check_id']} "
+         f"{r['path']}:{r['start']['line']}" for r in blocking]
+if blocking:
+    print(f"semgrep: {len(blocking)} finding(s) at or above {gate} block this run:",
+          file=sys.stderr)
+    print("\n".join(lines), file=sys.stderr)
+
+step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+if step_summary:
+    with open(step_summary, "a") as f:
+        f.write("| Severity | Count |\n|---|---|\n")
+        for label, sev in (("High (ERROR)", "ERROR"), ("Medium (WARNING)", "WARNING"),
+                           ("Low (INFO)", "INFO")):
+            f.write(f"| {label} | {counts[sev]} |\n")
+        f.write(f"| Total | {len(results)} |\n")
+        if blocking:
+            f.write(f"\n### Blocking findings (>= {gate})\n\n" + "\n".join(lines) + "\n")
+        elif gate:
+            f.write(f"\nNo findings at or above {gate}.\n")
+        else:
+            f.write("\nReport only: fail_on_severity is not set.\n")
+
+# 3, not 1, so an uncaught exception (exit 1) is not mistaken for findings.
+sys.exit(3 if blocking else 0)
 PY
+case "$rc" in
+  0) exit 0 ;;
+  3) exit 1 ;;
+  *) tool_error "could not summarise the Semgrep report (exit $rc)" ;;
+esac
