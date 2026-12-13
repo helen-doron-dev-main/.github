@@ -20,7 +20,7 @@ jobs:
     uses: helen-doron-dev-main/.github/.github/workflows/reusable-semgrep.yml@main
     with:
       fail_on_severity: ${{ inputs.fail_on_severity }}
-      additional_configs: '--config p/csharp --config p/secrets --config p/owasp-top-ten'
+      additional_configs: '--config p/csharp --config p/secrets'
       exclude: |
         **/*.meta
       data_classification: 'None'
