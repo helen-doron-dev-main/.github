@@ -7,7 +7,6 @@ on:
         description: 'Target URL to scan'
         required: true
         type: string
-        default: 'https://staging.yourapp.com'
       allow_issue_writing:
         description: 'Allow creating GitHub issues for findings'
         required: false
@@ -31,7 +30,7 @@ jobs:
       - name: Run ZAP Full Scan
         uses: zaproxy/action-full-scan@v0.11.0
         with:
-          target: ${{ inputs.target_url || 'https://staging.yourapp.com' }}
+          target: ${{ inputs.target_url }}
           fail_action: false
           allow_issue_writing: ${{ inputs.allow_issue_writing }}
           artifact_name: zap-full-report
