@@ -57,7 +57,7 @@ Runs Semgrep with metrics off, using the base packs plus extras, include/exclude
 ---
 
 [scripts/zap-normalize-openapi.py](../scripts/zap-normalize-openapi.py)  
-Rewrites a JSON OpenAPI spec so ZAP imports every operation: it folds the server path into each path, points the spec at the target origin, drops path-level `servers` and adds missing parameter schemas. Without it the kangi2 spec imported 0 URLs. With it, 104.
+Rewrites a JSON OpenAPI spec so ZAP imports every operation: it folds the server path into each path, points the spec at the target origin, drops path-level `servers` and adds missing parameter schemas. Without it, a real 67-path spec imported 0 URLs; with it, 104.
 
 ---
 
