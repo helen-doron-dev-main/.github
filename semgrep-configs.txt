@@ -1,0 +1,7 @@
+# Base Semgrep rule configs. One per line, '#' starts a comment.
+# Read by scripts/semgrep-scan.sh, which both the reusable workflow and
+# scripts/run-local.sh call. Edit here only.
+auto
+p/security-audit
+p/secrets
+p/owasp-top-ten
