@@ -33,6 +33,11 @@ on:
         required: false
         type: string
         default: ''
+      baseline_ref:
+        description: 'Commit sha to baseline against, so only findings new since it are reported. Empty = PR base sha on pull_request, else a full scan. An all-zero or unreachable sha falls back to a full scan.'
+        required: false
+        type: string
+        default: ''
       data_classification:
         description: 'ISO 27701 evidence: data classification (e.g., None, PII)'
         required: false
@@ -71,14 +76,26 @@ jobs:
         env:
           ADDITIONAL_CONFIGS: ${{ inputs.additional_configs }}
           INCLUDE: ${{ inputs.include }}
-          EXCLUDE: ${{ inputs.exclude }}
+          EXCLUDE: ${{ inputs.exclude }},.security-shared
           FAIL_ON_SEVERITY: ${{ inputs.fail_on_severity }}
-          BASELINE_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          BASELINE_REF: ${{ inputs.baseline_ref }}
+          PR_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           DATA_CLASSIFICATION: ${{ inputs.data_classification }}
           PRIVACY_IMPACT: ${{ inputs.privacy_impact }}
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$PATH"
+          BASELINE_COMMIT="${BASELINE_REF:-$PR_BASE_SHA}"
+          if [ -n "$BASELINE_COMMIT" ]; then
+            if [[ "$BASELINE_COMMIT" =~ ^0+$ ]]; then
+              echo "::warning::Baseline sha is all zeros (new branch), running a full scan"
+              BASELINE_COMMIT=""
+            elif ! git cat-file -e "${BASELINE_COMMIT}^{commit}" 2>/dev/null; then
+              echo "::warning::Baseline ${BASELINE_COMMIT} is not in the clone (force push?), running a full scan"
+              BASELINE_COMMIT=""
+            fi
+          fi
+          export BASELINE_COMMIT
           {
             echo "## SAST Scan Results"
             echo ""

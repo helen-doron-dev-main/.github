@@ -5,7 +5,7 @@
 # Env:
 #   EXTRA_CONFIGS      extra --config values, space separated (e.g. "p/nodejs p/typescript")
 #   INCLUDE, EXCLUDE   glob patterns, comma or newline separated
-#   BASELINE_COMMIT    report only findings new since this commit
+#   BASELINE_COMMIT    report only findings new since this commit (must exist in the clone)
 #   FAIL_ON_SEVERITY   ERROR | WARNING | INFO; exit 1 if findings at or above it exist
 #
 # Writes semgrep.json and semgrep.sarif to <out-dir> and prints one summary line.
@@ -81,8 +81,15 @@ gate = os.environ.get("FAIL_ON_SEVERITY", "")
 if gate:
     if gate not in order:
         sys.exit(f"FAIL_ON_SEVERITY must be ERROR, WARNING or INFO, got {gate}")
-    hits = sum(n for s, n in counts.items() if order.get(s, 0) >= order[gate])
-    if hits:
-        print(f"semgrep: {hits} finding(s) at or above {gate}", file=sys.stderr)
+    blocking = [r for r in results
+                if order.get(r.get("extra", {}).get("severity", "INFO"), 0) >= order[gate]]
+    if blocking:
+        lines = [f"- {r['extra'].get('severity')} {r['check_id']} {r['path']}:{r['start']['line']}"
+                 for r in blocking]
+        print(f"semgrep: {len(blocking)} finding(s) at or above {gate} block this run:", file=sys.stderr)
+        print("\n".join(lines), file=sys.stderr)
+        if summary:
+            with open(summary, "a") as f:
+                f.write(f"\n### Blocking findings (>= {gate})\n\n" + "\n".join(lines) + "\n")
         sys.exit(1)
 PY

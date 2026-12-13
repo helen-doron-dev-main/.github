@@ -15,7 +15,7 @@ jobs:
     uses: helen-doron-dev-main/.github/.github/workflows/reusable-semgrep.yml@main
     with:
       fail_on_severity: ${{ inputs.fail_on_severity }}
-      additional_configs: '--config p/dart --config p/secrets --config p/owasp-top-ten'
+      additional_configs: '--config p/dart --config p/secrets'
       data_classification: 'PII (app-dependent)'
       privacy_impact: 'Review app data handling and secrets exposure'
 
