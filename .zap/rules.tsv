@@ -14,3 +14,6 @@
 90023	FAIL	(XML External Entity Attack)
 40046	FAIL	(Server Side Request Forgery)
 40026	IGNORE	(Cross Site Scripting (DOM Based))
+10062	FAIL	(PII Disclosure)
+10024	FAIL	(Information Disclosure - Sensitive Information in URL)
+10105	FAIL	(Weak Authentication Method)
