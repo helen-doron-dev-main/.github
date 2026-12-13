@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       scan_type:
-        description: 'baseline (passive) or api (OpenAPI import plus active scan)'
+        description: 'baseline (passive), api (OpenAPI import plus active scan) or full (spider plus active scan)'
         required: false
         type: string
         default: 'baseline'
@@ -43,7 +43,7 @@ on:
         type: boolean
         default: false
       max_scan_minutes:
-        description: 'Cap on the active scan (api scans), in minutes'
+        description: 'Cap on the active scan (api and full scans), in minutes'
         required: false
         type: number
         default: 30
@@ -122,8 +122,8 @@ jobs:
         run: |
           set -euo pipefail
           case "$SCAN_TYPE" in
-            baseline|api) ;;
-            *) echo "::error::scan_type must be baseline or api, got '$SCAN_TYPE'"; exit 1 ;;
+            baseline|api|full) ;;
+            *) echo "::error::scan_type must be baseline, api or full, got '$SCAN_TYPE'"; exit 1 ;;
           esac
           case "$TARGET_URL" in
             http://*|https://*) ;;
@@ -181,6 +181,18 @@ jobs:
         with:
           target: ${{ steps.prep.outputs.target }}
           format: openapi
+          rules_file_name: .zap-run/rules.tsv
+          cmd_options: ${{ steps.prep.outputs.cmd_options }}
+          fail_action: ${{ inputs.fail_action }}
+          allow_issue_writing: ${{ inputs.allow_issue_writing }}
+          issue_title: ${{ steps.prep.outputs.issue_title }}
+          artifact_name: ${{ steps.prep.outputs.zap_artifact }}
+
+      - name: Run ZAP Full Scan
+        if: inputs.scan_type == 'full'
+        uses: zaproxy/action-full-scan@3c58388149901b9a03b7718852c5ba889646c27c # v0.13.0
+        with:
+          target: ${{ steps.prep.outputs.target }}
           rules_file_name: .zap-run/rules.tsv
           cmd_options: ${{ steps.prep.outputs.cmd_options }}
           fail_action: ${{ inputs.fail_action }}

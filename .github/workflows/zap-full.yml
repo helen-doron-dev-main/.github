@@ -1,46 +1,66 @@
+# For: scheduled deep scans of a web app or API.
+# Call this at @main. It calls reusable-zap-baseline.yml@main and loads the
+# shared rules and scripts from main, so all three stay on one ref.
 name: OWASP ZAP Full Scan
 
 on:
   workflow_call:
-    inputs: 
+    inputs:
       target_url:
         description: 'Target URL to scan'
         required: true
         type: string
-      allow_issue_writing:
-        description: 'Allow creating GitHub issues for findings'
-        required: false
-        type: boolean
-        default: true
-      cmd_options:
-        description: 'Optional ZAP command options'
+      rules_file_name:
+        description: 'Optional ZAP rules file in the caller repo, merged with the shared required IGNORE rows'
         required: false
         type: string
-        default: '-T 60'
+        default: ''
+      cmd_options:
+        description: 'Extra ZAP command-line options, e.g. "-m 10" to limit spidering to 10 minutes'
+        required: false
+        type: string
+        default: ''
+      fail_action:
+        description: 'Fail when a rule set to FAIL fires. Default false = report only. ZAP errors always fail.'
+        required: false
+        type: boolean
+        default: false
+      max_scan_minutes:
+        description: 'Cap on the active scan, in minutes'
+        required: false
+        type: number
+        default: 60
+      timeout_minutes:
+        description: 'Job timeout in minutes'
+        required: false
+        type: number
+        default: 120
+      allow_issue_writing:
+        description: 'Create or update a GitHub issue with the findings, labelled security. The caller must grant issues: write.'
+        required: false
+        type: boolean
+        default: false
+      issue_title:
+        description: 'Findings issue title. Empty = "ZAP full scan: <target_url>"'
+        required: false
+        type: string
+        default: ''
 
 jobs:
   zap-full:
     name: ZAP Full Scan
-    runs-on: ubuntu-latest
-    
-    steps: 
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Run ZAP Full Scan
-        uses: zaproxy/action-full-scan@v0.11.0
-        with:
-          target: ${{ inputs.target_url }}
-          fail_action: false
-          allow_issue_writing: ${{ inputs.allow_issue_writing }}
-          artifact_name: zap-full-report
-          # Limit scan time to control minutes usage
-          cmd_options: ${{ inputs.cmd_options }}  # Max 60 minutes
-
-      - name: Upload ZAP Report
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: zap-full-report
-          path: report_html.html
-          retention-days: 90
+    uses: helen-doron-dev-main/.github/.github/workflows/reusable-zap-baseline.yml@main
+    permissions:
+      contents: read
+      issues: write
+    with:
+      shared_ref: main
+      scan_type: 'full'
+      target_url: ${{ inputs.target_url }}
+      rules_file_name: ${{ inputs.rules_file_name }}
+      cmd_options: ${{ inputs.cmd_options }}
+      fail_action: ${{ inputs.fail_action }}
+      max_scan_minutes: ${{ inputs.max_scan_minutes }}
+      timeout_minutes: ${{ inputs.timeout_minutes }}
+      allow_issue_writing: ${{ inputs.allow_issue_writing }}
+      issue_title: ${{ inputs.issue_title }}
