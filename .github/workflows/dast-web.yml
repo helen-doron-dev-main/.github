@@ -8,7 +8,6 @@ on:
         description: 'Web app URL to scan'
         required: true
         type: string
-        default: 'https://staging.yourapp.com'
       context_file:
         description: 'Optional ZAP context file (for auth)'
         required: false
@@ -38,15 +37,13 @@ on:
         required: false
         type: string
 
-env:
-  DEFAULT_TARGET_URL: https://staging.yourapp.com
 
 jobs:
   dast-baseline:
     name: DAST - Web Baseline
-    uses: your-org/.github/.github/workflows/reusable-zap-baseline.yml@main
+    uses: helen-doron-dev-main/.github/.github/workflows/reusable-zap-baseline.yml@main
     with:
-      target_url: ${{ inputs.target_url || env.DEFAULT_TARGET_URL }}
+      target_url: ${{ inputs.target_url }}
       scan_type: 'baseline'
       context_file: ${{ inputs.context_file }}
       context_url: ${{ inputs.context_url }}

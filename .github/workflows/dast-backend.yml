@@ -8,12 +8,10 @@ on:
         description: 'API URL to scan'
         required: true
         type: string
-        default: 'https://staging-api.yourapp.com'
       openapi_url:
         description: 'OpenAPI spec URL'
         required: true
         type: string
-        default: 'https://staging-api.yourapp.com/api-docs/swagger.json'
       context_file:
         description: 'Optional ZAP context file (for auth)'
         required: false
@@ -43,18 +41,15 @@ on:
         required: false
         type: string
 
-env:
-  DEFAULT_TARGET_URL: https://staging-api.yourapp.com
-  DEFAULT_OPENAPI_URL: https://staging-api.yourapp.com/api-docs/swagger.json
 
 jobs:
   dast-api:
     name: DAST - API Scan
-    uses: your-org/.github/.github/workflows/reusable-zap-baseline.yml@main
+    uses: helen-doron-dev-main/.github/.github/workflows/reusable-zap-baseline.yml@main
     with:
-      target_url: ${{ inputs.target_url || env.DEFAULT_TARGET_URL }}
+      target_url: ${{ inputs.target_url }}
       scan_type: 'api'
-      openapi_url: ${{ inputs.openapi_url || env.DEFAULT_OPENAPI_URL }}
+      openapi_url: ${{ inputs.openapi_url }}
       context_file: ${{ inputs.context_file }}
       context_url: ${{ inputs.context_url }}
       user: ${{ inputs.user }}
@@ -65,9 +60,9 @@ jobs:
   
   dast-baseline:
     name: DAST - Baseline Scan
-    uses: your-org/.github/.github/workflows/reusable-zap-baseline.yml@main
+    uses: helen-doron-dev-main/.github/.github/workflows/reusable-zap-baseline.yml@main
     with:
-      target_url: ${{ inputs.target_url || env.DEFAULT_TARGET_URL }}
+      target_url: ${{ inputs.target_url }}
       scan_type: 'baseline'
       context_file: ${{ inputs.context_file }}
       context_url: ${{ inputs.context_url }}
