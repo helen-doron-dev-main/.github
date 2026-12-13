@@ -3,6 +3,12 @@ name: Security Scans
 
 on:
   workflow_call:
+    inputs:
+      fail_on_severity:
+        description: 'Fail when Semgrep findings at or above this severity exist (ERROR, WARNING, INFO). Empty = report only.'
+        required: false
+        type: string
+        default: ''
 
 concurrency:
   group:  security-${{ github.ref }}
@@ -11,8 +17,9 @@ concurrency:
 jobs:
   sast:
     name: SAST - Semgrep (Unity)
-    uses: ./.github/workflows/reusable-semgrep.yml
+    uses: helen-doron-dev-main/.github/.github/workflows/reusable-semgrep.yml@main
     with:
+      fail_on_severity: ${{ inputs.fail_on_severity }}
       additional_configs: '--config p/csharp --config p/secrets --config p/owasp-top-ten'
       exclude: |
         **/*.meta

@@ -2,9 +2,9 @@ name: Reusable Semgrep SAST
 
 on:
   workflow_call:
-    inputs: 
+    inputs:
       additional_configs:
-        description: 'Additional Semgrep rule configs'
+        description: 'Additional Semgrep configs as --config flags, added to semgrep-configs.txt (e.g. "--config p/nodejs")'
         required: false
         type: string
         default: ''
@@ -24,10 +24,15 @@ on:
         type: number
         default: 90
       upload_sarif:
-        description: 'Upload SARIF to GitHub code scanning'
+        description: 'Upload SARIF to GitHub code scanning (needs GitHub Advanced Security on private repos; leave false on the Free plan)'
         required: false
         type: boolean
-        default: true
+        default: false
+      fail_on_severity:
+        description: 'Fail the job when findings at or above this Semgrep severity exist (ERROR, WARNING, INFO). Empty = report only.'
+        required: false
+        type: string
+        default: ''
       data_classification:
         description: 'ISO 27701 evidence: data classification (e.g., None, PII)'
         required: false
@@ -40,98 +45,69 @@ on:
         default: ''
 
 jobs:
-  semgrep: 
-    name:  SAST Scan
+  semgrep:
+    name: SAST Scan
     runs-on: ubuntu-latest
-    container:
-      image: semgrep/semgrep
     permissions:
       contents: read
-      security-events: write
-    
+      # security-events: write is also needed by the caller when upload_sarif is true
+
     steps:
       - uses: actions/checkout@v4
-      
+        with:
+          fetch-depth: 0
+
+      - name: Checkout shared security config
+        uses: actions/checkout@v4
+        with:
+          repository: helen-doron-dev-main/.github
+          ref: main
+          path: .security-shared
+
+      - name: Install Semgrep
+        run: python3 -m pip install --user semgrep
+
       - name: Run Semgrep
-        shell: bash
+        env:
+          ADDITIONAL_CONFIGS: ${{ inputs.additional_configs }}
+          INCLUDE: ${{ inputs.include }}
+          EXCLUDE: ${{ inputs.exclude }}
+          FAIL_ON_SEVERITY: ${{ inputs.fail_on_severity }}
+          BASELINE_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          DATA_CLASSIFICATION: ${{ inputs.data_classification }}
+          PRIVACY_IMPACT: ${{ inputs.privacy_impact }}
         run: |
           set -euo pipefail
-          INCLUDE_ARGS=()
-          EXCLUDE_ARGS=()
-          if [ -n "${{ inputs.include }}" ]; then
-            IFS=$'\n,' read -r -a INCLUDES <<< "${{ inputs.include }}"
-            for pattern in "${INCLUDES[@]}"; do
-              if [ -n "$pattern" ]; then INCLUDE_ARGS+=(--include "$pattern"); fi
-            done
-          fi
-          if [ -n "${{ inputs.exclude }}" ]; then
-            IFS=$'\n,' read -r -a EXCLUDES <<< "${{ inputs.exclude }}"
-            for pattern in "${EXCLUDES[@]}"; do
-              if [ -n "$pattern" ]; then EXCLUDE_ARGS+=(--exclude "$pattern"); fi
-            done
-          fi
-          semgrep scan \
-            --config auto \
-            --config p/security-audit \
-            --config p/secrets \
-            --config p/owasp-top-ten \
-            ${{ inputs.additional_configs }} \
-            --sarif --output semgrep.sarif \
-            --json --output semgrep.json \
-            "${INCLUDE_ARGS[@]}" \
-            "${EXCLUDE_ARGS[@]}"
-        continue-on-error: true
-      
-      - name: Generate Summary
-        if: always()
-        shell: bash
-        run: |
-          echo "## 🔒 SAST Scan Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Tool:** Semgrep" >> $GITHUB_STEP_SUMMARY
-          echo "**Date:** $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> $GITHUB_STEP_SUMMARY
-          echo "**Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
-          if [ -n "${{ inputs.data_classification }}" ]; then
-            echo "**Data classification:** ${{ inputs.data_classification }}" >> $GITHUB_STEP_SUMMARY
-          fi
-          if [ -n "${{ inputs.privacy_impact }}" ]; then
-            echo "**Privacy impact:** ${{ inputs.privacy_impact }}" >> $GITHUB_STEP_SUMMARY
-          fi
-          echo "" >> $GITHUB_STEP_SUMMARY
-          if [ -f semgrep.json ]; then
-            read -r TOTAL HIGH MEDIUM LOW < <(python - <<'PY'
-import json
-from pathlib import Path
-data = json.loads(Path('semgrep.json').read_text())
-results = data.get('results', [])
-total = len(results)
-high = sum(1 for r in results if r.get('extra', {}).get('severity') == 'ERROR')
-medium = sum(1 for r in results if r.get('extra', {}).get('severity') == 'WARNING')
-low = sum(1 for r in results if r.get('extra', {}).get('severity') == 'INFO')
-print(total, high, medium, low)
-PY
-)
-            echo "| Severity | Count |" >> $GITHUB_STEP_SUMMARY
-            echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
-            echo "| High | $HIGH |" >> $GITHUB_STEP_SUMMARY
-            echo "| Medium | $MEDIUM |" >> $GITHUB_STEP_SUMMARY
-            echo "| Low | $LOW |" >> $GITHUB_STEP_SUMMARY
-            echo "| Total | $TOTAL |" >> $GITHUB_STEP_SUMMARY
-          fi
-      
+          export PATH="$HOME/.local/bin:$PATH"
+          {
+            echo "## SAST Scan Results"
+            echo ""
+            echo "**Tool:** Semgrep"
+            echo "**Date:** $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "**Commit:** ${GITHUB_SHA}"
+            if [ -n "$BASELINE_COMMIT" ]; then echo "**Mode:** new findings since ${BASELINE_COMMIT}"; fi
+            if [ -n "$DATA_CLASSIFICATION" ]; then echo "**Data classification:** ${DATA_CLASSIFICATION}"; fi
+            if [ -n "$PRIVACY_IMPACT" ]; then echo "**Privacy impact:** ${PRIVACY_IMPACT}"; fi
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          # additional_configs holds "--config x" pairs; the script wants bare values.
+          EXTRA_CONFIGS="$(echo "$ADDITIONAL_CONFIGS" | sed -E 's/--config[ =]*//g')"
+          export EXTRA_CONFIGS
+          .security-shared/scripts/semgrep-scan.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/semgrep-out"
+
       - name: Upload SARIF
         uses: github/codeql-action/upload-sarif@v3
         if: always() && inputs.upload_sarif
         with:
-          sarif_file: semgrep.sarif
+          sarif_file: ${{ runner.temp }}/semgrep-out/semgrep.sarif
         continue-on-error: true
-      
+
       - name: Upload artifacts (audit evidence)
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: sast-report-${{ github.sha }}
           path: |
-            semgrep.sarif
-            semgrep.json
-          retention-days: ${{ inputs.artifact_retention_days }}  # ISO audit evidence retention
+            ${{ runner.temp }}/semgrep-out/semgrep.sarif
+            ${{ runner.temp }}/semgrep-out/semgrep.json
+          retention-days: ${{ inputs.artifact_retention_days }}
