@@ -5,3 +5,4 @@
 p/security-audit
 p/secrets
 p/owasp-top-ten
+p/github-actions

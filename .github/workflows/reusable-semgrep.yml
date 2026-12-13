@@ -4,40 +4,40 @@ on:
   workflow_call:
     inputs:
       additional_configs:
-        description: 'Additional Semgrep configs as --config flags, added to semgrep-configs.txt (e.g. "--config p/nodejs")'
+        description: 'Extra Semgrep configs on top of semgrep-configs.txt, space separated. Bare values ("p/nodejs p/react") or "--config p/nodejs" pairs both work.'
+        required: false
+        type: string
+        default: ''
+      fail_on_severity:
+        description: 'Fail the job when findings at or above this severity exist: ERROR, WARNING or INFO. Empty = report only. Semgrep errors fail the job either way.'
+        required: false
+        type: string
+        default: ''
+      baseline_ref:
+        description: 'Commit sha to baseline against, so only findings new since it count. Empty = PR base sha on pull_request, else a full scan. An all-zero or unreachable sha falls back to a full scan with a warning.'
+        required: false
+        type: string
+        default: ''
+      exclude_paths:
+        description: 'Paths or globs to skip (Semgrep --exclude), newline or comma separated.'
         required: false
         type: string
         default: ''
       include:
-        description: 'Semgrep --include patterns (comma or newline-separated)'
+        description: 'Semgrep --include patterns, newline or comma separated. Empty = everything Semgrep scans by default.'
         required: false
         type: string
         default: ''
-      exclude:
-        description: 'Semgrep --exclude patterns (comma or newline-separated)'
+      shared_ref:
+        description: 'Ref of helen-doron-dev-main/.github to load the scan script and rule list from. Pass the same ref you pin this workflow at.'
         required: false
         type: string
-        default: ''
+        default: 'main'
       artifact_retention_days:
         description: 'Artifact retention days for audit evidence'
         required: false
         type: number
         default: 90
-      upload_sarif:
-        description: 'Upload SARIF to GitHub code scanning (needs GitHub Advanced Security on private repos; leave false on the Free plan)'
-        required: false
-        type: boolean
-        default: false
-      fail_on_severity:
-        description: 'Fail the job when findings at or above this Semgrep severity exist (ERROR, WARNING, INFO). Empty = report only.'
-        required: false
-        type: string
-        default: ''
-      baseline_ref:
-        description: 'Commit sha to baseline against, so only findings new since it are reported. Empty = PR base sha on pull_request, else a full scan. An all-zero or unreachable sha falls back to a full scan.'
-        required: false
-        type: string
-        default: ''
       data_classification:
         description: 'ISO 27701 evidence: data classification (e.g., None, PII)'
         required: false
@@ -48,35 +48,64 @@ on:
         required: false
         type: string
         default: ''
+    outputs:
+      status:
+        description: 'pass, findings (blocking findings) or tool_error. Empty when the job failed before the scan ran.'
+        value: ${{ jobs.semgrep.outputs.status }}
+      blocking_count:
+        description: 'Findings at or above fail_on_severity. 0 when report only. Empty on a tool error.'
+        value: ${{ jobs.semgrep.outputs.blocking_count }}
+      total_count:
+        description: 'All findings after baselining. Empty on a tool error.'
+        value: ${{ jobs.semgrep.outputs.total_count }}
+      summary:
+        description: 'One line, e.g. "ERROR=0 WARNING=95 INFO=1". TOOL_ERROR on a tool error.'
+        value: ${{ jobs.semgrep.outputs.summary }}
 
 jobs:
   semgrep:
     name: SAST Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
-      # security-events: write is also needed by the caller when upload_sarif is true
+    outputs:
+      status: ${{ steps.scan.outputs.status }}
+      blocking_count: ${{ steps.scan.outputs.blocking_count }}
+      total_count: ${{ steps.scan.outputs.total_count }}
+      summary: ${{ steps.scan.outputs.summary }}
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: src
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Checkout shared security config
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helen-doron-dev-main/.github
-          ref: main
+          ref: ${{ inputs.shared_ref }}
           path: .security-shared
+          persist-credentials: false
 
       - name: Install Semgrep
-        run: python3 -m pip install --user semgrep
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < .security-shared/SEMGREP_VERSION)"
+          python3 -m venv "$RUNNER_TEMP/semgrep-venv"
+          "$RUNNER_TEMP/semgrep-venv/bin/pip" install --quiet "semgrep==${version}"
+          echo "$RUNNER_TEMP/semgrep-venv/bin" >> "$GITHUB_PATH"
 
       - name: Run Semgrep
+        id: scan
+        working-directory: src
         env:
           ADDITIONAL_CONFIGS: ${{ inputs.additional_configs }}
           INCLUDE: ${{ inputs.include }}
-          EXCLUDE: ${{ inputs.exclude }},.security-shared
+          EXCLUDE: ${{ inputs.exclude_paths }}
           FAIL_ON_SEVERITY: ${{ inputs.fail_on_severity }}
           BASELINE_REF: ${{ inputs.baseline_ref }}
           PR_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
@@ -84,7 +113,6 @@ jobs:
           PRIVACY_IMPACT: ${{ inputs.privacy_impact }}
         run: |
           set -euo pipefail
-          export PATH="$HOME/.local/bin:$PATH"
           BASELINE_COMMIT="${BASELINE_REF:-$PR_BASE_SHA}"
           if [ -n "$BASELINE_COMMIT" ]; then
             if [[ "$BASELINE_COMMIT" =~ ^0+$ ]]; then
@@ -99,32 +127,35 @@ jobs:
           {
             echo "## SAST Scan Results"
             echo ""
-            echo "**Tool:** Semgrep"
+            echo "**Tool:** Semgrep $(semgrep --version)"
             echo "**Date:** $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "**Commit:** ${GITHUB_SHA}"
-            if [ -n "$BASELINE_COMMIT" ]; then echo "**Mode:** new findings since ${BASELINE_COMMIT}"; fi
+            if [ -n "$BASELINE_COMMIT" ]; then echo "**Mode:** new findings since ${BASELINE_COMMIT}"; else echo "**Mode:** full scan"; fi
+            echo "**Gate:** ${FAIL_ON_SEVERITY:-report only}"
             if [ -n "$DATA_CLASSIFICATION" ]; then echo "**Data classification:** ${DATA_CLASSIFICATION}"; fi
             if [ -n "$PRIVACY_IMPACT" ]; then echo "**Privacy impact:** ${PRIVACY_IMPACT}"; fi
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
-          # additional_configs holds "--config x" pairs; the script wants bare values.
           EXTRA_CONFIGS="$(echo "$ADDITIONAL_CONFIGS" | sed -E 's/--config[ =]*//g')"
           export EXTRA_CONFIGS
-          .security-shared/scripts/semgrep-scan.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/semgrep-out"
+          "$GITHUB_WORKSPACE/.security-shared/scripts/semgrep-scan.sh" . "$RUNNER_TEMP/semgrep-out"
 
-      - name: Upload SARIF
-        uses: github/codeql-action/upload-sarif@v3
-        if: always() && inputs.upload_sarif
-        with:
-          sarif_file: ${{ runner.temp }}/semgrep-out/semgrep.sarif
-        continue-on-error: true
+      - name: Report setup failure
+        if: failure() && steps.scan.outputs.status == ''
+        run: |
+          {
+            echo "### Semgrep did not run"
+            echo ""
+            echo "A setup step failed before the scan, so findings are unknown and the gate fails closed. See the job log."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload artifacts (audit evidence)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: sast-report-${{ github.sha }}
+          name: sast-report-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/semgrep-out/semgrep.sarif
             ${{ runner.temp }}/semgrep-out/semgrep.json
+          if-no-files-found: warn
           retention-days: ${{ inputs.artifact_retention_days }}
