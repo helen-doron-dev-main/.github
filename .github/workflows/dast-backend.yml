@@ -32,6 +32,11 @@ on:
         description: 'Optional ZAP cmd options'
         required: false
         type: string
+      fail_action:
+        description: 'Fail when a ZAP rule set to FAIL fires. Default false = report only.'
+        required: false
+        type: boolean
+        default: false
       data_classification:
         description: 'ISO 27701 data classification (e.g., None, PII)'
         required: false
@@ -55,6 +60,7 @@ jobs:
       user: ${{ inputs.user }}
       rules_file_name: ${{ inputs.rules_file_name }}
       cmd_options: ${{ inputs.cmd_options }}
+      fail_action: ${{ inputs.fail_action }}
       data_classification: ${{ inputs.data_classification }}
       privacy_impact: ${{ inputs.privacy_impact }}
   
@@ -69,5 +75,6 @@ jobs:
       user: ${{ inputs.user }}
       rules_file_name: ${{ inputs.rules_file_name }}
       cmd_options: ${{ inputs.cmd_options }}
+      fail_action: ${{ inputs.fail_action }}
       data_classification: ${{ inputs.data_classification }}
       privacy_impact: ${{ inputs.privacy_impact }}
