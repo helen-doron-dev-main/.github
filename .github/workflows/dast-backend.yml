@@ -50,7 +50,7 @@ on:
         type: boolean
         default: false
       issue_title:
-        description: 'Findings issue title. Empty = "ZAP <scan_type> scan: <target_url>"'
+        description: 'Findings issue title. Empty = "ZAP <scan_type> scan: <target_url>" (api: "ZAP api scan: <openapi_url>")'
         required: false
         type: string
         default: ''

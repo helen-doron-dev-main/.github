@@ -58,7 +58,7 @@ on:
         type: boolean
         default: false
       issue_title:
-        description: 'Title of the findings issue. Empty = "ZAP <scan_type> scan: <target_url>"'
+        description: 'Title of the findings issue. Empty = "ZAP <scan_type> scan: <target_url>", or "ZAP api scan: <openapi_url>" for api scans'
         required: false
         type: string
         default: ''
@@ -68,10 +68,10 @@ on:
         type: string
         default: 'main'
       artifact_retention_days:
-        description: 'Artifact retention days for audit evidence'
+        description: 'Artifact retention days for audit evidence. GitHub caps it at the repo or org limit (private repos allow up to 400).'
         required: false
         type: number
-        default: 90
+        default: 400
       data_classification:
         description: 'ISO 27701 evidence: data classification (e.g., None, PII)'
         required: false
@@ -155,12 +155,19 @@ jobs:
           fi
 
           slug="$(printf '%s' "$TARGET_URL" | sed -E 's#^[a-zA-Z]+://##; s#[^A-Za-z0-9._-]+#-#g; s#^-+##; s#-+$##' | cut -c1-60)"
+          default_title="ZAP ${SCAN_TYPE} scan: ${TARGET_URL}"
+          # One target can serve several specs; the spec name keeps artifacts and issues apart.
+          if [ "$SCAN_TYPE" = api ]; then
+            spec="$(basename "${OPENAPI_URL%%\?*}" .json | sed -E 's#[^A-Za-z0-9._-]+#-#g' | cut -c1-30)"
+            slug="${slug}-${spec}"
+            default_title="ZAP api scan: ${OPENAPI_URL}"
+          fi
           {
             echo "target=$target"
             echo "cmd_options=$opts"
             echo "zap_artifact=zap-${SCAN_TYPE}-${slug}-${RUN_ATTEMPT}"
             echo "evidence_artifact=dast-${SCAN_TYPE}-${slug}-${RUN_ATTEMPT}"
-            echo "issue_title=${ISSUE_TITLE:-ZAP ${SCAN_TYPE} scan: ${TARGET_URL}}"
+            echo "issue_title=${ISSUE_TITLE:-$default_title}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Run ZAP Baseline Scan
