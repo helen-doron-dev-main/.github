@@ -2,25 +2,21 @@
 
 ## Scope
 
-Unity applications are client-side applications distributed via app stores. 
-Dynamic Application Security Testing (DAST) is not applicable to client-side 
-applications.
+Unity applications are client-side apps distributed through app stores. Dynamic Application Security Testing (DAST) does not apply to them.
 
-## Security Controls Applied
+## Security controls applied
 
-1. **SAST (Static Analysis)**:  Semgrep scans on every PR and weekly
-   - Ruleset: p/csharp, p/secrets, p/owasp-top-ten
-   - Evidence: GitHub Actions artifacts retained 90 days
+1. **SAST**: Unity repos call `sast-unity.yml`, which runs Semgrep on pull requests and on a schedule.
+   - Rules: the base packs in `semgrep-configs.txt` (`p/security-audit`, `p/secrets`, `p/owasp-top-ten`, `p/github-actions`) plus `p/csharp`.
+   - Skipped: `.meta` files and the `Library`, `Temp` and `Logs` folders.
+   - Evidence: GitHub Actions artifacts, kept for 45 days.
 
-2. **Backend API Security**: All Unity apps communicate with our backend API, 
-   which undergoes weekly DAST scans (see backend-api security documentation)
+2. **Backend API**: Unity apps talk to the backend API, which gets weekly DAST scans against staging (see `SECURITY.md`).
 
-3. **Secrets Management**: Semgrep secrets detection prevents hardcoded 
-   credentials in client applications
+3. **Secrets**: the `p/secrets` pack catches credentials hardcoded in client code.
 
-4. **Dependency Scanning**: (Future consideration for Stage 5)
+4. **Dependency scanning**: not in place yet.
 
-5. **Privacy (ISO 27701)**: Unity client apps are classified as non-PII by default,
-   unless the app explicitly collects user data
+5. **Privacy (ISO 27701)**: Unity client apps are classified as non-PII by default, unless the app explicitly collects user data.
 
-_Last reviewed: 2026-01-19_
+_Last reviewed: 2026-12-14_
