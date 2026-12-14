@@ -77,14 +77,14 @@ With `baseline_ref` empty it passes the PR base sha as `--baseline-commit` on pu
 [.github/workflows/reusable-zap-baseline.yml](../.github/workflows/reusable-zap-baseline.yml)  
 The reusable DAST workflow for `baseline`, `api` and `full` ZAP scans. For `api` it downloads the spec, normalizes it to the origin of `target_url` and scans the file. The active scan is capped by `max_scan_minutes` and the job by `timeout_minutes`.
 
-It fails when ZAP writes no readable report, and on a `FAIL` rule when `fail_action` is true. Artifact names include the scan type, the target and the run attempt. Issue writing is off by default. When it is on, the caller must grant `issues: write`, and the issue gets the `security` label.
+It fails when ZAP writes no readable report, and on a `FAIL` rule when `fail_action` is true. Artifact names include the scan type, the target and the run attempt, plus the spec file name for API scans. The default issue title is `ZAP <type> scan: <target_url>`, or `ZAP api scan: <openapi_url>` for API scans, so each spec gets its own issue. Issue writing is off by default. When it is on, the caller must grant `issues: write`, and the issue gets the `security` label.
 
 ---
 
 [.github/workflows/security-report.yml](../.github/workflows/security-report.yml)  
 Builds a security report with `actions/github-script`. It counts issues labeled `security` that are open or were closed in the last 30 days, adds an ISO-aligned summary and lists where the evidence is.
 
-It runs only when another workflow calls it, and no repo calls it yet. A caller that wants a monthly report needs its own `schedule` trigger. The report goes to the job summary and an artifact. The `retention-days` input defaults to 365, but the org caps artifacts at 45 days.
+It runs only when another workflow calls it, so a caller that wants a monthly report needs its own `schedule` trigger. The report goes to the job summary and an artifact. The `retention-days` input defaults to 365, and GitHub lowers it to the org limit.
 
 ---
 

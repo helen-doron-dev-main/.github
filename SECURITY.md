@@ -15,8 +15,9 @@ Automated security testing is part of our SDLC under ISO 27001 (A.14.2) and the 
 ### Dynamic analysis (DAST)
 
 - **Tool**: OWASP ZAP, with alert rules in `.zap/rules.tsv`.
-- **Weekly**: a baseline scan of the admin web app and an API scan of the backend OpenAPI spec, both against staging, every Tuesday at 10:00 UTC. The run is skipped when staging is down.
-- **Full scans**: `zap-full.yml` is available but not scheduled. Run it before major releases.
+- **Weekly**: every Tuesday at 10:00 UTC, against staging. A baseline scan covers the admin web app and the API host. API scans cover each backend OpenAPI spec (`kangi2`, `stream`, `flash_cards`) and include active attacks such as injection, XSS and path traversal. The run is skipped when staging is down.
+- **Full scans**: `zap-full.yml` is available but not scheduled, because the weekly API scans already run the active checks and the admin app is a static single-page app. Run it before major releases.
+- **Known gap**: scans run without a login, so most API endpoints only return 401. An authenticated scan needs a staging test user.
 - **Scope**: web apps and APIs reachable from the internet. Unity client apps are out of scope (see `docs/security/unity-apps-security.md`).
 
 ### Vulnerability management
@@ -29,7 +30,7 @@ Automated security testing is part of our SDLC under ISO 27001 (A.14.2) and the 
 
 - **Data classification**: each repo records whether it processes PII, through the `data_classification` and `privacy_impact` inputs of the scan workflows.
 - **Privacy impact**: the security finding issue template has a required privacy impact field.
-- **Retention**: scan artifacts are kept for 45 days, the org's GitHub Actions limit. Download the reports you need for an audit before they expire.
+- **Retention**: scan artifacts are kept for 400 days, the GitHub maximum for private repos. The org's GitHub Actions retention setting has to allow it. Until an org owner raises that setting from 45 days, GitHub deletes artifacts after 45.
 
 ## Reporting a vulnerability
 
@@ -37,9 +38,11 @@ Please report security vulnerabilities to ofir.b@helendorongroup.com.
 
 ## Evidence and audit trail
 
-- Semgrep (JSON and SARIF) and ZAP reports are stored as GitHub Actions artifacts for 45 days.
+- Semgrep (JSON and SARIF) and ZAP reports are stored as GitHub Actions artifacts (see Retention).
 - Blocked deploys and weekly findings post to Slack.
-- Findings are not opened as issues automatically. Whoever triages a finding opens an issue with the "Security Finding" template, which adds the `security` label.
+- The weekly ZAP scans keep one open issue per target or spec, labeled `security`, and update it each week.
+- SAST findings that block a deploy are fixed before release; the failed run and the fixing commit are the record. Other findings get an issue from the "Security Finding" template, which adds the `security` label.
+- A monthly report (`security-report.yml`) counts the `security` issues for the audit.
 - Fixes link to their issue from the pull request.
 
 _Last reviewed: 2026-12-14_
