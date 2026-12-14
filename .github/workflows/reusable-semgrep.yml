@@ -34,10 +34,10 @@ on:
         type: string
         default: 'main'
       artifact_retention_days:
-        description: 'Artifact retention days for audit evidence'
+        description: 'Artifact retention days for audit evidence. GitHub caps it at the repo or org limit (private repos allow up to 400).'
         required: false
         type: number
-        default: 90
+        default: 400
       data_classification:
         description: 'ISO 27701 evidence: data classification (e.g., None, PII)'
         required: false
