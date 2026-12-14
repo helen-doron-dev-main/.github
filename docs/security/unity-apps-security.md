@@ -9,7 +9,7 @@ Unity applications are client-side apps distributed through app stores. Dynamic 
 1. **SAST**: Unity repos call `sast-unity.yml`, which runs Semgrep on pull requests and on a schedule.
    - Rules: the base packs in `semgrep-configs.txt` (`p/security-audit`, `p/secrets`, `p/owasp-top-ten`, `p/github-actions`) plus `p/csharp`.
    - Skipped: `.meta` files and the `Library`, `Temp` and `Logs` folders.
-   - Evidence: GitHub Actions artifacts, kept for 45 days.
+   - Evidence: GitHub Actions artifacts (retention as in `SECURITY.md`).
 
 2. **Backend API**: Unity apps talk to the backend API, which gets weekly DAST scans against staging (see `SECURITY.md`).
 
