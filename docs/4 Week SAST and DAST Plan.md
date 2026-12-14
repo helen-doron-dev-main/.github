@@ -1,3 +1,5 @@
+> **Historical document.** This is the original rollout plan. Its workflow YAML is out of date (it uses `--config auto`, a SARIF upload that needs GitHub Advanced Security, and unpinned actions) and does not run as written. The working workflows are in `.github/workflows`, the current policy is in `SECURITY.md` and the caller guide is in `docs/file-overview.md`.
+
 Here's a complete, staged implementation plan tailored for **ISO 27001 audit compliance** with Semgrep + OWASP ZAP.  This focuses on **demonstrable security controls** rather than comprehensive coverage.
 
 ---

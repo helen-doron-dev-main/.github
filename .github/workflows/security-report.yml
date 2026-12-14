@@ -81,7 +81,7 @@ jobs:
               : '⚠️ A.14.2.8 - DAST not applicable or not implemented';
 
             const evidenceLines = [
-              "- Security Policy: docs/security/SECURITY.md",
+              "- Security Policy: SECURITY.md in the org .github repo",
               hasSast ? '- SAST Reports: GitHub Actions Artifacts' : null,
               hasDast ? '- DAST Reports: GitHub Actions Artifacts' : null,
               "- Remediation Tracking: GitHub Issues with 'security' label"

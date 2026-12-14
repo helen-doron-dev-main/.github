@@ -5,23 +5,19 @@ A short description of every file, then how app repos call the shared workflows.
 ---
 
 [docs/4 Week SAST and DAST Plan.md](../docs/4%20Week%20SAST%20and%20DAST%20Plan.md)  
-This document is the master rollout plan for building ISO 27001/27701 audit evidence using automated SAST and DAST. It defines four implementation stages over a month, tying each stage to specific ISO control objectives and emphasizing repeatable, documented processes rather than perfect coverage.
-
-It also serves as a template source for the workflows in this repo, embedding example GitHub Actions YAML for Semgrep and OWASP ZAP. The text explicitly calls out required artifacts, data classification, privacy impact notes, and retention policies, which are essential for auditability. In practice, this file is the blueprint for all other files in the workspace.
+The original rollout plan. It maps four stages of SAST and DAST work to ISO 27001/27701 controls and lists the evidence an audit expects. Its embedded workflow YAML is out of date and does not run as written, so treat it as history and use the files in `.github/workflows` instead.
 
 ---
 
-[docs/security/SECURITY.md](../docs/security/SECURITY.md)  
-This is the organization’s security policy for secure development and testing. It defines SAST and DAST cadence, scope, tools, and remediation SLAs, plus how findings are tracked for audit evidence.
-
-It also incorporates ISO 27701 privacy evidence requirements (data classification and privacy impact tracking) so that the security program produces audit‑ready artifacts. The last‑reviewed and next‑reviewed dates provide governance traceability.
+[SECURITY.md](../SECURITY.md)  
+The org security policy. It sets SAST and DAST cadence, scope, tools and fix deadlines, and says where audit evidence lives. It also covers the ISO 27701 privacy evidence (data classification and privacy impact). It sits at the repo root so GitHub shows it as the default security policy for every org repo.
 
 ---
 
 [docs/security/unity-apps-security.md](../docs/security/unity-apps-security.md)  
-This document is a scope statement for Unity apps. It explains why DAST is not applicable to client‑side Unity distributions and establishes SAST as the primary control.
+This document is a scope statement for Unity apps. It explains why DAST is not applicable to client-side Unity distributions and establishes SAST as the primary control.
 
-It also documents dependency and privacy considerations, including that Unity apps are treated as non‑PII by default unless they explicitly collect user data. This is used as evidence for the ISO 27701 privacy posture of Unity‑based products.
+It also documents dependency and privacy considerations, including that Unity apps are treated as non-PII by default unless they explicitly collect user data. This is used as evidence for the ISO 27701 privacy posture of Unity-based products.
 
 ---
 
@@ -86,9 +82,9 @@ It fails when ZAP writes no readable report, and on a `FAIL` rule when `fail_act
 ---
 
 [.github/workflows/security-report.yml](../.github/workflows/security-report.yml)  
-This workflow generates a monthly security report using `actions/github-script`. It queries issues labeled `security`, counts open and closed findings over the last 30 days, and produces an ISO-aligned narrative summary.
+Builds a security report with `actions/github-script`. It counts issues labeled `security` that are open or were closed in the last 30 days, adds an ISO-aligned summary and lists where the evidence is.
 
-It writes the report to the job summary and uploads it as an artifact with long retention (365 days), serving as audit evidence. It also references evidence locations for SAST/DAST artifacts and policy documentation.
+It runs only when another workflow calls it, and no repo calls it yet. A caller that wants a monthly report needs its own `schedule` trigger. The report goes to the job summary and an artifact. The `retention-days` input defaults to 365, but the org caps artifacts at 45 days.
 
 ---
 
